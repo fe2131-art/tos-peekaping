@@ -1,0 +1,71 @@
+# Peekaping 0.2.0 TOS 7 Docker application (#958).
+# Official upstream image (0xfurai/peekaping on Docker Hub), version-pinned
+# to the 0.2.0 tag for amd64 and arm64 (verified from the Docker Hub
+# API 2026-12-19: amd64 33,545,817 B, arm64 31,745,116 B, index digest
+# sha256:b439cfd87098fe6c098253dd3374c1b9d7bf8da8e3a33b767cb6381b63ff033d),
+# not latest. The image is bundled unmodified. Peekaping is MIT licensed
+# (upstream LICENSE bundled verbatim as upstream-LICENSE.txt). It is a
+# self-hosted uptime monitor (Uptime Kuma alternative): one process serves
+# the web app, the API and the websocket on port 8383, backed by
+# application-managed SQLite in /app/data (peekaping.db).
+# Non-root (1000:1000). The image already runs as user peekaping (uid 1000)
+# and its startup script has an official non-root path: started with
+# docker run --user it skips the root setup (PUID/PGID, Docker socket group,
+# /app/data chown) and runs the migrations and the server as the given user,
+# requiring only that /app/data is writable. Under user 1000:1000 the only
+# writable path the server needs is /app/data: the SQLite database lives
+# there and nothing else is written at runtime (logs go to stdout).
+# When /app/data is not writable (review-lab state: the stock script exits
+# with "ERROR: /app/data isn't writable"), the wrapper falls back to
+# /tmp/peekaping-live, importing a readable peekaping.db from /app/data
+# first (Haven/GOFF/Mikochi D18 pattern; bootcheck in
+# hidden_files/scripts-prep-peekaping/ to verify). The DB runs in WAL mode,
+# so peekaping.db-wal and peekaping.db-shm are imported too when present.
+# The fallback bypasses /app/startup.sh because that script forces DB_NAME
+# Only port 8383 is mapped (host 19573). Telemetry and error reporting are
+# disabled in this package (TELEMETRY=off, ERROR_REPORTING=off); both are
+# on by default upstream (usage ping to telemetry.peekaping.com, error
+# reports to Peekaping's Sentry project). There is no automatic update
+# check. The app contacts only the monitor targets and notification
+# services you configure. Ping (ICMP) monitors may not work inside this
+# container (no unprivileged ICMP socket as uid 1000); HTTP, TCP, DNS and
+# keyword monitors are unaffected. Docker-socket monitors are unavailable
+# (no socket is mounted). No SMTP sender is configured, so account emails
+# (password reset, verification, invites) are not offered; the first
+# registered user becomes the instance admin without email verification.
+# No default password or key is shipped (F10): the first user registers in
+# the web UI and becomes the admin; afterwards nobody else can register.
+# The connection is plain HTTP by design; use it only on a trusted LAN and
+# never expose it to the internet unless a reverse proxy is put in front
+# (see the .lang).
+version: "3.8"
+
+services:
+  __APP_ID__:
+    image: 0xfurai/peekaping:0.2.0
+    container_name: __APP_ID__
+    restart: unless-stopped
+    stop_grace_period: 35s
+    user: "1000:1000"
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/app/data
+    ports:
+      - "19573:8383"
+    environment:
+      - DB_TYPE=sqlite
+      - DB_NAME=/app/data/peekaping.db
+      - MODE=prod
+      - TELEMETRY=off
+      - ERROR_REPORTING=off
+    entrypoint: ["/bin/sh", "-c", "if touch /app/data/.peekaping-write-test 2>/dev/null; then rm -f /app/data/.peekaping-write-test; exec /app/startup.sh; else mkdir -p /tmp/peekaping-live; for f in peekaping.db peekaping.db-wal peekaping.db-shm; do if [ -r \"/app/data/$$f\" ] && [ ! -f \"/tmp/peekaping-live/$$f\" ]; then cp \"/app/data/$$f\" \"/tmp/peekaping-live/$$f\" 2>/dev/null; fi; done; cd /app/server && DB_TYPE=sqlite DB_NAME=/tmp/peekaping-live/peekaping.db SERVER_PORT=8383 WEB_DIR=/app/web CLIENT_URL=http://localhost:8383 MODE=prod ./run-migrations.sh && DB_TYPE=sqlite DB_NAME=/tmp/peekaping-live/peekaping.db SERVER_PORT=8383 WEB_DIR=/app/web CLIENT_URL=http://localhost:8383 MODE=prod exec /app/server/peekaping; fi"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8383/api/v1/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+x-app-meta:
+  web:
+    port: 19573
+    protocol: http
