@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- PROVISIONAL DRAFT icon, self-made (not the upstream logo):
+       teal rounded square; a heartbeat/pulse line across the middle
+       with a dot marking a live check. -->
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#0d9488"/>
+  <path d="M10 36h10l4-12 8 20 5-14 3 6h14" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="50" cy="18" r="4" fill="#99f6e4"/>
+</svg>
